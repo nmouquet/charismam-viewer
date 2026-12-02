@@ -46,6 +46,10 @@ if (is.na(comments_url)) comments_url <- ""
 
 img <- read.csv("images.csv", stringsAsFactors = FALSE, encoding = "UTF-8", na.strings = character())
 for (v in c("name_en", "name_fr", "author", "license", "source_url")) if (!v %in% names(img)) img[[v]] <- ""
+# photos added at the last update ("added" = date of the first deployment of each photo; written by deploy_viewer.R)
+if (!"added" %in% names(img)) img$added <- ""
+last_added <- if (length(unique(img$added)) > 1) max(img$added) else ""
+img$is_new <- nzchar(last_added) & img$added == last_added
 # common name shown: "Moose · Élan" (empty if no known name)
 img$common <- mapply(function(a, b) {
   v <- c(a, b)[nzchar(c(a, b))]; v <- v[!duplicated(tolower(v))]   # "Jaguar · Jaguar" -> "Jaguar"
@@ -552,7 +556,8 @@ ui <- fluidPage(
                                         options = list(placeholder = "Latin or common name..."))),
     div(class = "f-sort", selectInput("sort", "Sort species by",
                                       choices = c("Name" = "alpha", "Public attention" = "public", "Research attention" = "acad"))),
-    if (comments_url != "") div(class = "f-chk", checkboxInput("only_com", "Only photos with comments", FALSE))),
+    if (comments_url != "") div(class = "f-chk", checkboxInput("only_com", "Only photos with comments", FALSE)),
+    if (any(img$is_new)) div(class = "f-chk", checkboxInput("only_new", sprintf("Only new photos (last update, %s: %s photos)", last_added, format(sum(img$is_new), big.mark = ",")), FALSE))),
   div(class = "sub", sprintf(if (comments_url != "") "%s species, %d families, %d orders, %s photos \u2014 click a photo to enlarge it and leave a comment" else "%s species, %d families, %d orders, %s photos \u2014 click a photo to enlarge it",
                              format(nrow(sp_tab), big.mark = ","), nrow(fam_tab), nrow(ord_tab), format(nrow(img), big.mark = ","))),
   div(class = "busy-ind", div(class = "spin"), "Loading photos..."),
@@ -607,7 +612,12 @@ server <- function(input, output, session) {
   # Photos with comments (keys "species|photo label", sent by the browser)
   only_com <- reactive(isTRUE(input$only_com))
   com_keys <- reactive(input$commented)
-  keep_com <- function(d) if (!only_com()) d else d[paste(d$species, d$lab, sep = "|") %in% com_keys(), , drop = FALSE]
+  only_new <- reactive(isTRUE(input$only_new))
+  keep_com <- function(d) {
+    if (only_new()) d <- d[d$is_new, , drop = FALSE]
+    if (only_com()) d <- d[paste(d$species, d$lab, sep = "|") %in% com_keys(), , drop = FALSE]
+    d
+  }
 
   # Species order (sort menu); within a species: all then head, photo 1 then 2
   sort_rows <- function(d) {
@@ -615,17 +625,17 @@ server <- function(input, output, session) {
                 public = -att_of(d$species, "public"), acad = -att_of(d$species, "acad"), rep(0, nrow(d)))
     d[order(k, d$species, d$n, d$type, na.last = TRUE), , drop = FALSE]
   }
-  empty_com <- function() div(class = "hint", if (is.null(com_keys())) "Loading comments..." else "No commented photo here yet.")
+  empty_com <- function() div(class = "hint", if (only_com() && is.null(com_keys())) "Loading comments..." else if (only_com()) "No commented photo here yet." else "No new photo here.")
 
   output$gallery <- renderUI({
     switch(mode(),
 
       none = {
-        if (!only_com())
+        if (!only_com() && !only_new())
           return(div(class = "hint", "Pick an order, a family or a species (search by Latin or common name)."))
         d <- keep_com(img)
         if (!nrow(d)) return(empty_com())
-        tagList(div(class = "head", h3("Photos with comments"),
+        tagList(div(class = "head", h3(if (only_new() && only_com()) "New photos with comments" else if (only_new()) "New photos (last update)" else "Photos with comments"),
                     span(class = "tax", sprintf("%d species, %d photos", length(unique(d$species)), nrow(d)))),
                 gallery(sort_rows(d)))
       },
