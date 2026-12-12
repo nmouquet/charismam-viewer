@@ -472,7 +472,8 @@ ui <- fluidPage(
       });
       document.addEventListener('click', function(e) {
         var b = document.getElementById('big');
-        if (b.style.display === 'block' && !b.contains(e.target) && e.target.tagName !== 'IMG') hideBig();
+        if (b.style.display === 'block' && !b.contains(e.target) && e.target.tagName !== 'IMG' &&
+            !(e.target.closest && e.target.closest('.duel-com'))) hideBig();   // the duel links open the frame themselves
       });
     "))
   ),
