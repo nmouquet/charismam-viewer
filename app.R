@@ -102,11 +102,11 @@ function duelFlush() {
 function duelVote(side) {
   if (!DUEL.cur || DUEL.busy) return;
   DUEL.busy = true; setTimeout(function() { DUEL.busy = false; }, 250);
-  var c = DUEL.cur, w = side === 'l' ? c.l : c.r;
+  var c = DUEL.cur, w = side === 't' ? -1 : (side === 'l' ? c.l : c.r);
   DUEL.counts[DUEL_IMGS.f[c.l]] = (DUEL.counts[DUEL_IMGS.f[c.l]] || 0) + 1;
   DUEL.counts[DUEL_IMGS.f[c.r]] = (DUEL.counts[DUEL_IMGS.f[c.r]] || 0) + 1;
   DUEL.total++; duelCount();
-  DUEL.queue.push({ kind: 'duel', session: duelSid(), left: DUEL_IMGS.f[c.l], right: DUEL_IMGS.f[c.r], winner: DUEL_IMGS.f[w] });
+  DUEL.queue.push({ kind: 'duel', session: duelSid(), left: DUEL_IMGS.f[c.l], right: DUEL_IMGS.f[c.r], winner: w < 0 ? 'tie' : DUEL_IMGS.f[w] });
   duelFlush();
   DUEL.cur = DUEL.nxt || duelPair(); duelShow(DUEL.cur);
   DUEL.nxt = duelPair();
@@ -318,6 +318,8 @@ ui <- fluidPage(
         .duel-pair img { width: min(88vw, 34vh); height: min(88vw, 34vh); } }
       #duel-n { color: #999; font-size: 13px; margin-top: 18px; }
       .duel-item { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+      .duel-tie { margin-top: 16px; border: 1px solid #ccd; background: #fff; border-radius: 16px; padding: 5px 18px; font-size: 14px; cursor: pointer; }
+      .duel-tie:hover { border-color: #4a8cc9; color: #4a8cc9; }
       .duel-com { font-size: 13px; color: #888; text-decoration: underline; }
       #duel-dlg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10000; align-items: center; justify-content: center; }
       .dlg-box { background: #fff; border-radius: 8px; padding: 16px; width: min(420px, 92vw); }
@@ -679,6 +681,7 @@ ui <- fluidPage(
           tags$a(href = "#", class = "duel-com", onclick = "duelCom('l'); return false;", "Leave a comment")),
       div(class = "duel-item", tags$img(id = "duel-r", alt = "", onclick = "duelVote('r')"),
           tags$a(href = "#", class = "duel-com", onclick = "duelCom('r'); return false;", "Leave a comment"))),
+    tags$button(type = "button", class = "duel-tie", onclick = "duelVote('t')", "Both equally beautiful"),
     div(id = "duel-n")),
   if (comments_url != "") div(id = "duel-dlg", style = "display:none",
     div(class = "dlg-box",
