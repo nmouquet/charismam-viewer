@@ -86,6 +86,12 @@ function duelPair() {
 function duelShow(p) {
   var L = document.getElementById('duel-l'), R = document.getElementById('duel-r');
   [L, R].forEach(function(el) { el.classList.remove('ok'); el.onload = function() { el.classList.add('ok'); }; });
+  [['l', L, p.l], ['r', R, p.r]].forEach(function(x) {
+    var el = x[1], i = x[2], d = el.dataset;
+    d.sp = DUEL_IMGS.s[i]; d.lab = DUEL_IMGS.l[i]; d.common = DUEL_IMGS.c[i] || '';
+    d.author = DUEL_IMGS.a[i] || ''; d.lic = DUEL_IMGS.li[i] || ''; d.src = DUEL_IMGS.u[i] || '';
+    document.getElementById('duel-sp-' + x[0]).textContent = DUEL_IMGS.s[i];
+  });
   L.src = p.ul; R.src = p.ur;
   if (L.complete) L.classList.add('ok');
   if (R.complete) R.classList.add('ok');
@@ -117,6 +123,10 @@ function duelStart() {
   fetch(COMMENTS_URL + '?counts=1').then(function(r) { return r.json(); })
     .then(function(j) { if (j && j.ok) { DUEL.counts = j.counts || {}; DUEL.total = j.total || 0; } })
     .catch(function() {}).then(go);
+}
+function duelMore(side) {                                   // same frame as a click on a photo of the gallery
+  var el = document.getElementById(side === 'l' ? 'duel-l' : 'duel-r');
+  CUR_EL = null; showBig(el.src, el.dataset.sp, el.dataset.lab, el.dataset.common, el.dataset);
 }
 var DCOM = null;
 function duelCom(side) {
@@ -154,7 +164,7 @@ window.addEventListener('online', duelFlush);
 img$url <- paste0(base_url, img$file, ifelse(nzchar(img$v), paste0("?v=", img$v), ""))   # ?v= = file hash: a changed photo is never served from the browser cache
 multi   <- ave(img$n, img$species, img$type, FUN = max) > 1   # several photos of the same type
 img$lab <- ifelse(multi, paste(img$type, img$n), img$type)
-duel_json <- as.character(jsonlite::toJSON(list(f = img$file, s = img$species, t = img$type, l = img$lab, v = img$v), auto_unbox = FALSE))
+duel_json <- as.character(jsonlite::toJSON(list(f = img$file, s = img$species, t = img$type, l = img$lab, v = img$v, c = img$common, a = img$author, li = img$license, u = img$source_url), auto_unbox = FALSE))
 
 # Species profile ("Profile" tab of the frame), written by deploy_viewer.R
 info <- if (file.exists("species_info.csv"))
@@ -315,12 +325,14 @@ ui <- fluidPage(
       .duel-pair img.ok { animation: none; background: #eee; }
       .duel-pair img:hover { border-color: #4a8cc9; }
       @media (max-aspect-ratio: 1/1) { .duel-pair { flex-direction: column; gap: 12px; }
-        .duel-pair img { width: min(88vw, 34vh); height: min(88vw, 34vh); } }
+        .duel-pair img { width: min(88vw, 30vh); height: min(88vw, 30vh); } }
       #duel-n { color: #999; font-size: 13px; margin-top: 18px; }
       .duel-item { display: flex; flex-direction: column; align-items: center; gap: 6px; }
       .duel-tie { margin-top: 16px; border: 1px solid #ccd; background: #fff; border-radius: 16px; padding: 5px 18px; font-size: 14px; cursor: pointer; }
       .duel-tie:hover { border-color: #4a8cc9; color: #4a8cc9; }
       .duel-com { font-size: 13px; color: #888; text-decoration: underline; }
+      .duel-sp { font-style: italic; font-size: 15px; text-align: center; }
+      .duel-links { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
       #duel-dlg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10000; align-items: center; justify-content: center; }
       .dlg-box { background: #fff; border-radius: 8px; padding: 16px; width: min(420px, 92vw); }
       .dlg-box input, .dlg-box textarea { width: 100%; margin-bottom: 8px; }
@@ -678,10 +690,16 @@ ui <- fluidPage(
     div(class = "duel-q", "Click on the most beautiful of these two mammals"),
     div(class = "duel-pair",
       div(class = "duel-item", tags$img(id = "duel-l", alt = "", onclick = "duelVote('l')"),
-          tags$a(href = "#", class = "duel-com", onclick = "duelCom('l'); return false;", "Leave a comment")),
+          div(id = "duel-sp-l", class = "duel-sp"),
+          div(class = "duel-links",
+              tags$a(href = "#", class = "duel-com", onclick = "duelMore('l'); return false;", "Do you want to know more?"),
+              tags$a(href = "#", class = "duel-com", onclick = "duelCom('l'); return false;", "Leave a comment"))),
       div(class = "duel-item", tags$img(id = "duel-r", alt = "", onclick = "duelVote('r')"),
-          tags$a(href = "#", class = "duel-com", onclick = "duelCom('r'); return false;", "Leave a comment"))),
-    tags$button(type = "button", class = "duel-tie", onclick = "duelVote('t')", "Both equally beautiful"),
+          div(id = "duel-sp-r", class = "duel-sp"),
+          div(class = "duel-links",
+              tags$a(href = "#", class = "duel-com", onclick = "duelMore('r'); return false;", "Do you want to know more?"),
+              tags$a(href = "#", class = "duel-com", onclick = "duelCom('r'); return false;", "Leave a comment")))),
+    tags$button(type = "button", class = "duel-tie", onclick = "duelVote('t')", "It's a tie: equally beautiful or equally ugly"),
     div(id = "duel-n")),
   if (comments_url != "") div(id = "duel-dlg", style = "display:none",
     div(class = "dlg-box",
