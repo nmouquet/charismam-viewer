@@ -56,6 +56,79 @@ img$common <- mapply(function(a, b) {
   paste(v, collapse = " \u00b7 ")
 }, img$name_en, img$name_fr)
 if (!"v" %in% names(img)) img$v <- ""
+duel_json <- as.character(jsonlite::toJSON(list(f = img$file, s = img$species, t = img$type, v = img$v), auto_unbox = FALSE))
+duel_js <- r"---(var PAIR_SAME_TYPE = true;   // true: whole body vs whole body, head vs head
+var DUEL = { sid: '', cur: null, nxt: null, counts: {}, total: 0, queue: [], started: false, busy: false };
+function duelSid() {
+  try { var s = localStorage.getItem('charismam_sid');
+        if (!s) { s = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('charismam_sid', s); }
+        return s; }
+  catch (e) { return DUEL.sid || (DUEL.sid = Math.random().toString(36).slice(2) + Date.now().toString(36)); }
+}
+function duelUrl(i) { return DUEL_BASE + DUEL_IMGS.f[i] + (DUEL_IMGS.v[i] ? '?v=' + DUEL_IMGS.v[i] : ''); }
+// weight of a photo = 1 / (1 + number of times it has already been shown)
+function duelW(i) { return 1 / (1 + (DUEL.counts[DUEL_IMGS.f[i]] || 0)); }
+function duelDraw(ok) {
+  var n = DUEL_IMGS.f.length, tot = 0, i, r;
+  for (i = 0; i < n; i++) if (ok(i)) tot += duelW(i);
+  r = Math.random() * tot;
+  for (i = 0; i < n; i++) if (ok(i)) { r -= duelW(i); if (r <= 0) return i; }
+  for (i = n - 1; i >= 0; i--) if (ok(i)) return i;
+  return -1;
+}
+function duelPair() {
+  var a = duelDraw(function() { return true; });
+  var b = duelDraw(function(i) { return DUEL_IMGS.s[i] !== DUEL_IMGS.s[a] && (!PAIR_SAME_TYPE || DUEL_IMGS.t[i] === DUEL_IMGS.t[a]); });
+  if (Math.random() < 0.5) { var t = a; a = b; b = t; }          // random side
+  var p = { l: a, r: b, ul: duelUrl(a), ur: duelUrl(b) };
+  (new Image()).src = p.ul; (new Image()).src = p.ur;             // preload
+  return p;
+}
+function duelShow(p) {
+  var L = document.getElementById('duel-l'), R = document.getElementById('duel-r');
+  [L, R].forEach(function(el) { el.classList.remove('ok'); el.onload = function() { el.classList.add('ok'); }; });
+  L.src = p.ul; R.src = p.ur;
+  if (L.complete) L.classList.add('ok');
+  if (R.complete) R.classList.add('ok');
+}
+function duelCount() { document.getElementById('duel-n').textContent = DUEL.total.toLocaleString('en-US') + ' matches played'; }
+function duelFlush() {
+  if (!DUEL.queue.length || !COMMENTS_URL) return;
+  var item = DUEL.queue[0];
+  fetch(COMMENTS_URL, { method: 'POST', body: JSON.stringify(item) })
+    .then(function(r) { return r.json(); })
+    .then(function(j) { if (j && (j.ok || /Invalid/.test(j.error || ''))) { DUEL.queue.shift(); duelFlush(); } })
+    .catch(function() {});                                          // kept in the queue, retried at the next vote
+}
+function duelVote(side) {
+  if (!DUEL.cur || DUEL.busy) return;
+  DUEL.busy = true; setTimeout(function() { DUEL.busy = false; }, 250);
+  var c = DUEL.cur, w = side === 'l' ? c.l : c.r;
+  DUEL.counts[DUEL_IMGS.f[c.l]] = (DUEL.counts[DUEL_IMGS.f[c.l]] || 0) + 1;
+  DUEL.counts[DUEL_IMGS.f[c.r]] = (DUEL.counts[DUEL_IMGS.f[c.r]] || 0) + 1;
+  DUEL.total++; duelCount();
+  DUEL.queue.push({ kind: 'duel', session: duelSid(), left: DUEL_IMGS.f[c.l], right: DUEL_IMGS.f[c.r], winner: DUEL_IMGS.f[w] });
+  duelFlush();
+  DUEL.cur = DUEL.nxt || duelPair(); duelShow(DUEL.cur);
+  DUEL.nxt = duelPair();
+}
+function duelStart() {
+  if (DUEL.started) return; DUEL.started = true;
+  var go = function() { DUEL.cur = duelPair(); duelShow(DUEL.cur); DUEL.nxt = duelPair(); duelCount(); };
+  fetch(COMMENTS_URL + '?counts=1').then(function(r) { return r.json(); })
+    .then(function(j) { if (j && j.ok) { DUEL.counts = j.counts || {}; DUEL.total = j.total || 0; } })
+    .catch(function() {}).then(go);
+}
+function setMode(m) {
+  var d = m === 'duel';
+  document.getElementById('browse-wrap').style.display = d ? 'none' : '';
+  document.getElementById('duel').style.display = d ? 'flex' : 'none';
+  document.getElementById('m-browse').className = 'mode' + (d ? '' : ' on');
+  document.getElementById('m-duel').className = 'mode' + (d ? ' on' : '');
+  if (d) duelStart();
+}
+window.addEventListener('online', duelFlush);
+)---"
 img$url <- paste0(base_url, img$file, ifelse(nzchar(img$v), paste0("?v=", img$v), ""))   # ?v= = file hash: a changed photo is never served from the browser cache
 multi   <- ave(img$n, img$species, img$type, FUN = max) > 1   # several photos of the same type
 img$lab <- ifelse(multi, paste(img$type, img$n), img$type)
@@ -207,8 +280,23 @@ ui <- fluidPage(
       .com-form input, .com-form textarea { width: 100%; margin-bottom: 6px; }
       .com-form textarea { min-height: 70px; }
       #com-status { margin-left: 8px; color: #888; font-size: 13px; }
+      .modes { display: flex; gap: 8px; margin: 4px 0 12px; }
+      .mode { border: 1px solid #ccd; background: #fff; border-radius: 16px; padding: 4px 14px; cursor: pointer; font-size: 14px; }
+      .mode.on { background: #4a8cc9; border-color: #4a8cc9; color: #fff; }
+      #duel { flex-direction: column; align-items: center; padding: 10px 0 30px; }
+      .duel-q { font-size: 22px; font-weight: 600; margin: 4px 0 18px; text-align: center; }
+      .duel-pair { display: flex; gap: 18px; justify-content: center; }
+      .duel-pair img { width: min(44vw, 66vh); height: min(44vw, 66vh); object-fit: cover; border-radius: 8px; cursor: pointer;
+                       border: 2px solid transparent; background: linear-gradient(90deg, #ececec 25%, #f7f7f7 50%, #ececec 75%);
+                       background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+      .duel-pair img.ok { animation: none; background: #eee; }
+      .duel-pair img:hover { border-color: #4a8cc9; }
+      @media (max-aspect-ratio: 1/1) { .duel-pair { flex-direction: column; gap: 12px; }
+        .duel-pair img { width: min(88vw, 38vh); height: min(88vw, 38vh); } }
+      #duel-n { color: #999; font-size: 13px; margin-top: 18px; }
     ")),
     tags$script(HTML(sprintf("var COMMENTS_URL = '%s';", comments_url))),
+    if (comments_url != "") tags$script(HTML(paste0("var DUEL_BASE = '", base_url, "'; var DUEL_IMGS = ", duel_json, ";\n", duel_js))),
     tags$script(HTML("
       var CUR = { sp: '', lab: '' };
       function esc(x) { var d = document.createElement('div'); d.textContent = x == null ? '' : String(x); return d.innerHTML; }
@@ -550,6 +638,16 @@ ui <- fluidPage(
             tags$span(id = "com-status")))))),
 
   h2(class = "app-title", "CHARISMAM — image viewer"),
+  if (comments_url != "") div(class = "modes",
+    tags$button(id = "m-browse", type = "button", class = "mode on", onclick = "setMode('browse')", "Browse photos"),
+    tags$button(id = "m-duel", type = "button", class = "mode", onclick = "setMode('duel')", "Which one is the most beautiful?")),
+  if (comments_url != "") div(id = "duel", style = "display:none",
+    div(class = "duel-q", "Click on the most beautiful photo"),
+    div(class = "duel-pair",
+      tags$img(id = "duel-l", alt = "", onclick = "duelVote('l')"),
+      tags$img(id = "duel-r", alt = "", onclick = "duelVote('r')")),
+    div(id = "duel-n")),
+  div(id = "browse-wrap",
   div(class = "filters",
     div(class = "f-sel", selectizeInput("order",  "Order",  choices = ord_choices())),
     div(class = "f-sel", selectizeInput("family", "Family", choices = fam_choices(ALL))),
@@ -563,6 +661,7 @@ ui <- fluidPage(
                              format(nrow(sp_tab), big.mark = ","), nrow(fam_tab), nrow(ord_tab), format(nrow(img), big.mark = ","))),
   div(class = "busy-ind", div(class = "spin"), "Loading photos..."),
   uiOutput("gallery")
+  )
 )
 
 server <- function(input, output, session) {
