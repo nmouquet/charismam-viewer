@@ -55,7 +55,8 @@ img$common <- mapply(function(a, b) {
   v <- c(a, b)[nzchar(c(a, b))]; v <- v[!duplicated(tolower(v))]   # "Jaguar · Jaguar" -> "Jaguar"
   paste(v, collapse = " \u00b7 ")
 }, img$name_en, img$name_fr)
-img$url <- paste0(base_url, img$file)
+if (!"v" %in% names(img)) img$v <- ""
+img$url <- paste0(base_url, img$file, ifelse(nzchar(img$v), paste0("?v=", img$v), ""))   # ?v= = file hash: a changed photo is never served from the browser cache
 multi   <- ave(img$n, img$species, img$type, FUN = max) > 1   # several photos of the same type
 img$lab <- ifelse(multi, paste(img$type, img$n), img$type)
 
