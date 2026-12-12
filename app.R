@@ -56,7 +56,6 @@ img$common <- mapply(function(a, b) {
   paste(v, collapse = " \u00b7 ")
 }, img$name_en, img$name_fr)
 if (!"v" %in% names(img)) img$v <- ""
-duel_json <- as.character(jsonlite::toJSON(list(f = img$file, s = img$species, t = img$type, v = img$v), auto_unbox = FALSE))
 duel_js <- r"---(var PAIR_SAME_TYPE = true;   // true: whole body vs whole body, head vs head
 var DUEL = { sid: '', cur: null, nxt: null, counts: {}, total: 0, queue: [], started: false, busy: false };
 function duelSid() {
@@ -119,6 +118,29 @@ function duelStart() {
     .then(function(j) { if (j && j.ok) { DUEL.counts = j.counts || {}; DUEL.total = j.total || 0; } })
     .catch(function() {}).then(go);
 }
+var DCOM = null;
+function duelCom(side) {
+  if (!DUEL.cur) return;
+  var i = side === 'l' ? DUEL.cur.l : DUEL.cur.r;
+  DCOM = { sp: DUEL_IMGS.s[i], lab: DUEL_IMGS.l[i] };
+  document.getElementById('dlg-title').innerHTML = 'Comment on <i>' + esc(DCOM.sp) + '</i> (' + esc(DCOM.lab) + ')';
+  document.getElementById('dlg-text').value = ''; document.getElementById('dlg-status').textContent = '';
+  try { var n = localStorage.getItem('charismam_name'); if (n) document.getElementById('dlg-name').value = n; } catch (e) {}
+  document.getElementById('duel-dlg').style.display = 'flex';
+}
+function duelComClose() { document.getElementById('duel-dlg').style.display = 'none'; }
+function duelComSend() {
+  var name = document.getElementById('dlg-name').value.trim(), text = document.getElementById('dlg-text').value.trim(),
+      st = document.getElementById('dlg-status');
+  if (!name || !text) { st.textContent = 'Please write your name and a comment.'; return; }
+  st.textContent = 'Sending...';
+  fetch(COMMENTS_URL, { method: 'POST', body: JSON.stringify({ species: DCOM.sp, photo: DCOM.lab, name: name, comment: text }) })
+    .then(function(r) { return r.json(); })
+    .then(function(j) {
+      if (j && j.ok) { try { localStorage.setItem('charismam_name', name); } catch (e) {} st.textContent = 'Thank you!'; setTimeout(duelComClose, 900); }
+      else st.textContent = (j && j.error) || 'Could not send, please try again.';
+    }).catch(function() { st.textContent = 'Could not send, please try again.'; });
+}
 function setMode(m) {
   var d = m === 'duel';
   document.getElementById('browse-wrap').style.display = d ? 'none' : '';
@@ -132,6 +154,7 @@ window.addEventListener('online', duelFlush);
 img$url <- paste0(base_url, img$file, ifelse(nzchar(img$v), paste0("?v=", img$v), ""))   # ?v= = file hash: a changed photo is never served from the browser cache
 multi   <- ave(img$n, img$species, img$type, FUN = max) > 1   # several photos of the same type
 img$lab <- ifelse(multi, paste(img$type, img$n), img$type)
+duel_json <- as.character(jsonlite::toJSON(list(f = img$file, s = img$species, t = img$type, l = img$lab, v = img$v), auto_unbox = FALSE))
 
 # Species profile ("Profile" tab of the frame), written by deploy_viewer.R
 info <- if (file.exists("species_info.csv"))
@@ -292,8 +315,16 @@ ui <- fluidPage(
       .duel-pair img.ok { animation: none; background: #eee; }
       .duel-pair img:hover { border-color: #4a8cc9; }
       @media (max-aspect-ratio: 1/1) { .duel-pair { flex-direction: column; gap: 12px; }
-        .duel-pair img { width: min(88vw, 38vh); height: min(88vw, 38vh); } }
+        .duel-pair img { width: min(88vw, 34vh); height: min(88vw, 34vh); } }
       #duel-n { color: #999; font-size: 13px; margin-top: 18px; }
+      .duel-item { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+      .duel-com { font-size: 13px; color: #888; text-decoration: underline; }
+      #duel-dlg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10000; align-items: center; justify-content: center; }
+      .dlg-box { background: #fff; border-radius: 8px; padding: 16px; width: min(420px, 92vw); }
+      .dlg-box input, .dlg-box textarea { width: 100%; margin-bottom: 8px; }
+      .dlg-box textarea { min-height: 90px; }
+      #dlg-title { margin-bottom: 8px; }
+      #dlg-status { margin-left: 8px; color: #888; font-size: 13px; }
     ")),
     tags$script(HTML(sprintf("var COMMENTS_URL = '%s';", comments_url))),
     if (comments_url != "") tags$script(HTML(paste0("var DUEL_BASE = '", base_url, "'; var DUEL_IMGS = ", duel_json, ";\n", duel_js))),
@@ -642,11 +673,22 @@ ui <- fluidPage(
     tags$button(id = "m-browse", type = "button", class = "mode on", onclick = "setMode('browse')", "Browse photos"),
     tags$button(id = "m-duel", type = "button", class = "mode", onclick = "setMode('duel')", "Which one is the most beautiful?")),
   if (comments_url != "") div(id = "duel", style = "display:none",
-    div(class = "duel-q", "Click on the most beautiful photo"),
+    div(class = "duel-q", "Click on the most beautiful of these two mammals"),
     div(class = "duel-pair",
-      tags$img(id = "duel-l", alt = "", onclick = "duelVote('l')"),
-      tags$img(id = "duel-r", alt = "", onclick = "duelVote('r')")),
+      div(class = "duel-item", tags$img(id = "duel-l", alt = "", onclick = "duelVote('l')"),
+          tags$a(href = "#", class = "duel-com", onclick = "duelCom('l'); return false;", "Leave a comment")),
+      div(class = "duel-item", tags$img(id = "duel-r", alt = "", onclick = "duelVote('r')"),
+          tags$a(href = "#", class = "duel-com", onclick = "duelCom('r'); return false;", "Leave a comment"))),
     div(id = "duel-n")),
+  if (comments_url != "") div(id = "duel-dlg", style = "display:none",
+    div(class = "dlg-box",
+      div(id = "dlg-title"),
+      tags$input(id = "dlg-name", type = "text", class = "form-control", placeholder = "Your name", maxlength = 80),
+      tags$textarea(id = "dlg-text", class = "form-control", placeholder = "Your comment on this photo", maxlength = 2000),
+      div(class = "dlg-btns",
+        tags$button(type = "button", class = "btn btn-primary btn-sm", onclick = "duelComSend()", "Send"),
+        tags$button(type = "button", class = "btn btn-default btn-sm", onclick = "duelComClose()", "Cancel"),
+        tags$span(id = "dlg-status")))),
   div(id = "browse-wrap",
   div(class = "filters",
     div(class = "f-sel", selectizeInput("order",  "Order",  choices = ord_choices())),
