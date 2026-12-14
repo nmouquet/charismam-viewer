@@ -160,6 +160,20 @@ function setMode(m) {
   if (d) duelStart();
 }
 window.addEventListener('online', duelFlush);
+document.addEventListener('keydown', function(e) {          // keyboard shortcuts in the duel: A = left photo, P = right photo, Space = equal
+  var duel = document.getElementById('duel');
+  if (!duel || duel.style.display !== 'flex') return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  var t = (e.target && e.target.tagName) || '';
+  if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;                  // typing a comment
+  if (document.getElementById('big').style.display === 'block') return;             // photo frame open
+  if (document.getElementById('duel-dlg').style.display === 'flex') return;         // comment box open
+  var k = (e.key || '').toLowerCase();
+  if (t === 'BUTTON' && (k === 'a' || k === 'p' || k === ' ')) e.target.blur();   // so Space does not also click the focused button
+  if (k === 'a') { e.preventDefault(); duelVote('l'); }
+  else if (k === 'p') { e.preventDefault(); duelVote('r'); }
+  else if (k === ' ') { e.preventDefault(); duelVote('t'); }
+});
 )---"
 img$url <- paste0(base_url, img$file, ifelse(nzchar(img$v), paste0("?v=", img$v), ""))   # ?v= = file hash: a changed photo is never served from the browser cache
 multi   <- ave(img$n, img$species, img$type, FUN = max) > 1   # several photos of the same type
@@ -331,6 +345,7 @@ ui <- fluidPage(
       .duel-tie { margin-top: 16px; border: 1px solid #ccd; background: #fff; border-radius: 16px; padding: 5px 18px; font-size: 14px; cursor: pointer; }
       .duel-tie:hover { border-color: #4a8cc9; color: #4a8cc9; }
       .duel-com { font-size: 13px; color: #888; text-decoration: underline; }
+      .duel-hint { color: #999; font-size: 13px; margin: -12px 0 14px; text-align: center; }
       .duel-sp { font-style: italic; font-size: 15px; text-align: center; }
       .duel-links { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
       #duel-dlg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10000; align-items: center; justify-content: center; }
@@ -689,6 +704,7 @@ ui <- fluidPage(
     tags$button(id = "m-duel", type = "button", class = "mode", onclick = "setMode('duel')", "Which one is the most beautiful?")),
   if (comments_url != "") div(id = "duel", style = "display:none",
     div(class = "duel-q", "Click on the most beautiful of these two mammals"),
+    div(class = "duel-hint", "or press A (left) \u00b7 P (right)"),
     div(class = "duel-pair",
       div(class = "duel-item", tags$img(id = "duel-l", alt = "", onclick = "duelVote('l')"),
           div(id = "duel-sp-l", class = "duel-sp"),
@@ -700,7 +716,7 @@ ui <- fluidPage(
           div(class = "duel-links",
               tags$a(href = "#", class = "duel-com", onclick = "duelMore('r'); return false;", "Do you want to know more?"),
               tags$a(href = "#", class = "duel-com", onclick = "duelCom('r'); return false;", "Leave a comment")))),
-    tags$button(type = "button", class = "duel-tie", onclick = "duelVote('t')", "It's a tie: equally beautiful or equally ugly"),
+    tags$button(type = "button", class = "duel-tie", onclick = "duelVote('t')", "They are equal (Space)"),
     div(id = "duel-n")),
   if (comments_url != "") div(id = "duel-dlg", style = "display:none",
     div(class = "dlg-box",
