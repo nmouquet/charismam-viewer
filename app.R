@@ -65,8 +65,8 @@ function duelSid() {
   catch (e) { return DUEL.sid || (DUEL.sid = Math.random().toString(36).slice(2) + Date.now().toString(36)); }
 }
 function duelUrl(i) { return DUEL_BASE + DUEL_IMGS.f[i] + (DUEL_IMGS.v[i] ? '?v=' + DUEL_IMGS.v[i] : ''); }
-// weight of a photo = 1 / (1 + number of times it has already been shown)
-function duelW(i) { return 1 / (1 + (DUEL.counts[DUEL_IMGS.f[i]] || 0)); }
+// weight of a photo = 1 / (1 + number of times it has already been shown)^2: the photos seen less often come out much more often
+function duelW(i) { var k = 1 + (DUEL.counts[DUEL_IMGS.f[i]] || 0); return 1 / (k * k); }
 function duelDraw(ok) {
   var n = DUEL_IMGS.f.length, tot = 0, i, r;
   for (i = 0; i < n; i++) if (ok(i)) tot += duelW(i);
