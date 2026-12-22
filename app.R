@@ -57,7 +57,8 @@ img$common <- mapply(function(a, b) {
 }, img$name_en, img$name_fr)
 if (!"v" %in% names(img)) img$v <- ""
 duel_js <- r"---(var PAIR_SAME_TYPE = true;   // true: whole body vs whole body, head vs head
-var DUEL = { sid: '', cur: null, nxt: null, counts: {}, total: 0, queue: [], started: false, busy: false };
+var SYNC_EVERY = 3;       // the counts of ALL the players are read again from the Google Sheet every 3 votes
+var DUEL = { sid: '', cur: null, nxt: null, counts: {}, total: 0, queue: [], started: false, busy: false, since: 0, syncing: false };
 function duelSid() {
   try { var s = localStorage.getItem('charismam_sid');
         if (!s) { s = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('charismam_sid', s); }
@@ -65,7 +66,8 @@ function duelSid() {
   catch (e) { return DUEL.sid || (DUEL.sid = Math.random().toString(36).slice(2) + Date.now().toString(36)); }
 }
 function duelUrl(i) { return DUEL_BASE + DUEL_IMGS.f[i] + (DUEL_IMGS.v[i] ? '?v=' + DUEL_IMGS.v[i] : ''); }
-// weight of a photo = 1 / (1 + number of times it has already been shown)^2: the photos seen less often come out much more often
+// weight of a photo = 1 / (1 + number of times it has already been shown)^2: the photos seen less often come out much more often.
+// The number of times is the one of the whole Google Sheet (all the players), read again every SYNC_EVERY votes.
 function duelW(i) { var k = 1 + (DUEL.counts[DUEL_IMGS.f[i]] || 0); return 1 / (k * k); }
 function duelDraw(ok) {
   var n = DUEL_IMGS.f.length, tot = 0, i, r;
@@ -102,8 +104,20 @@ function duelFlush() {
   var item = DUEL.queue[0];
   fetch(COMMENTS_URL, { method: 'POST', body: JSON.stringify(item) })
     .then(function(r) { return r.json(); })
-    .then(function(j) { if (j && (j.ok || /Invalid/.test(j.error || ''))) { DUEL.queue.shift(); duelFlush(); } })
+    .then(function(j) { if (j && (j.ok || /Invalid/.test(j.error || ''))) { DUEL.queue.shift(); if (DUEL.queue.length) duelFlush(); else if (DUEL.since >= SYNC_EVERY) duelSync(); } })
     .catch(function() {});                                          // kept in the queue, retried at the next vote
+}
+function duelSync() {                                               // counts of all the players, then a new next pair drawn with them
+  if (DUEL.syncing || !COMMENTS_URL) return; DUEL.syncing = true;
+  fetch(COMMENTS_URL + '?counts=1&_=' + Date.now()).then(function(r) { return r.json(); })
+    .then(function(j) {
+      if (!j || !j.ok) return;
+      DUEL.counts = j.counts || {}; DUEL.total = j.total || 0;
+      DUEL.queue.forEach(function(q) {                              // votes not sent yet are not in the sheet: add them
+        DUEL.counts[q.left] = (DUEL.counts[q.left] || 0) + 1; DUEL.counts[q.right] = (DUEL.counts[q.right] || 0) + 1; DUEL.total++; });
+      DUEL.since = 0; duelCount(); DUEL.nxt = duelPair();
+    })
+    .catch(function() {}).then(function() { DUEL.syncing = false; });
 }
 function duelVote(side) {
   if (!DUEL.cur || DUEL.busy) return;
@@ -111,7 +125,7 @@ function duelVote(side) {
   var c = DUEL.cur, w = side === 't' ? -1 : (side === 'l' ? c.l : c.r);
   DUEL.counts[DUEL_IMGS.f[c.l]] = (DUEL.counts[DUEL_IMGS.f[c.l]] || 0) + 1;
   DUEL.counts[DUEL_IMGS.f[c.r]] = (DUEL.counts[DUEL_IMGS.f[c.r]] || 0) + 1;
-  DUEL.total++; duelCount();
+  DUEL.total++; DUEL.since++; duelCount();
   DUEL.queue.push({ kind: 'duel', session: duelSid(), left: DUEL_IMGS.f[c.l], right: DUEL_IMGS.f[c.r], winner: w < 0 ? 'tie' : DUEL_IMGS.f[w] });
   duelFlush();
   DUEL.cur = DUEL.nxt || duelPair(); duelShow(DUEL.cur);
