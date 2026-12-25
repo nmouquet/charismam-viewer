@@ -58,12 +58,24 @@ img$common <- mapply(function(a, b) {
 if (!"v" %in% names(img)) img$v <- ""
 duel_js <- r"---(var PAIR_SAME_TYPE = true;   // true: whole body vs whole body, head vs head
 var SYNC_EVERY = 3;       // the counts of ALL the players are read again from the Google Sheet every 3 votes
-var DUEL = { sid: '', cur: null, nxt: null, counts: {}, total: 0, queue: [], started: false, busy: false, since: 0, syncing: false };
+// the four questions: one set of votes (one tab of the Google Sheet) each. sub = line shown above the photos, tie = "they are equal" allowed
+var DUEL_Q = {
+  beauty:       { sub: 'Click on the most beautiful of these two mammals', tie: true },
+  connected:    { sub: 'Click on the mammal you feel emotionally closest to or you feel the strongest bond with', tie: true },
+  familiar:     { sub: 'Click on the mammal you know best (the one you would recognise, have seen or heard about the most)', tie: true },
+  conservation: { sub: 'Imagine your country raises taxes by one euro a year to protect species: click on the mammal you would want your euro to go to', tie: false }
+};
+var DSID = '', DSTATES = {};
+function duelState(q) {
+  if (!DSTATES[q]) DSTATES[q] = { q: q, cur: null, nxt: null, counts: {}, total: 0, queue: [], started: false, busy: false, since: 0, syncing: false };
+  return DSTATES[q];
+}
+var DUEL = duelState('beauty');      // the question being shown (the counts, the queue and the current pair are kept for each question)
 function duelSid() {
   try { var s = localStorage.getItem('charismam_sid');
         if (!s) { s = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('charismam_sid', s); }
         return s; }
-  catch (e) { return DUEL.sid || (DUEL.sid = Math.random().toString(36).slice(2) + Date.now().toString(36)); }
+  catch (e) { return DSID || (DSID = Math.random().toString(36).slice(2) + Date.now().toString(36)); }
 }
 function duelUrl(i) { return DUEL_BASE + DUEL_IMGS.f[i] + (DUEL_IMGS.v[i] ? '?v=' + DUEL_IMGS.v[i] : ''); }
 // weight of a photo = 1 / (1 + number of times it has already been shown)^EXPONENT: the photos seen less often come out much more often.
@@ -100,43 +112,51 @@ function duelShow(p) {
   if (R.complete) R.classList.add('ok');
 }
 function duelCount() { document.getElementById('duel-n').textContent = DUEL.total.toLocaleString('en-US') + ' matches played'; }
-function duelFlush() {
-  if (!DUEL.queue.length || !COMMENTS_URL) return;
-  var item = DUEL.queue[0];
+function duelFlush(st) {
+  st = (st && st.queue) ? st : DUEL;                                 // (the 'online' event passes an Event)
+  if (!st.queue.length || !COMMENTS_URL) return;
+  var item = st.queue[0];
   fetch(COMMENTS_URL, { method: 'POST', body: JSON.stringify(item) })
     .then(function(r) { return r.json(); })
-    .then(function(j) { if (j && (j.ok || /Invalid/.test(j.error || ''))) { DUEL.queue.shift(); if (DUEL.queue.length) duelFlush(); else if (DUEL.since >= SYNC_EVERY) duelSync(); } })
+    .then(function(j) { if (j && (j.ok || /Invalid/.test(j.error || ''))) { st.queue.shift(); if (st.queue.length) duelFlush(st); else if (st.since >= SYNC_EVERY) duelSync(st); } })
     .catch(function() {});                                          // kept in the queue, retried at the next vote
 }
-function duelSync() {                                               // counts of all the players, then a new next pair drawn with them
-  if (DUEL.syncing || !COMMENTS_URL) return; DUEL.syncing = true;
-  fetch(COMMENTS_URL + '?counts=1&_=' + Date.now()).then(function(r) { return r.json(); })
+function duelSync(st) {                                             // counts of all the players, then a new next pair drawn with them
+  st = st || DUEL;
+  if (st.syncing || !COMMENTS_URL) return; st.syncing = true;
+  fetch(COMMENTS_URL + '?counts=1&question=' + st.q + '&_=' + Date.now()).then(function(r) { return r.json(); })
     .then(function(j) {
       if (!j || !j.ok) return;
-      DUEL.counts = j.counts || {}; DUEL.total = j.total || 0;
-      DUEL.queue.forEach(function(q) {                              // votes not sent yet are not in the sheet: add them
-        DUEL.counts[q.left] = (DUEL.counts[q.left] || 0) + 1; DUEL.counts[q.right] = (DUEL.counts[q.right] || 0) + 1; DUEL.total++; });
-      DUEL.since = 0; duelCount(); DUEL.nxt = duelPair();
+      st.counts = j.counts || {}; st.total = j.total || 0;
+      st.queue.forEach(function(q) {                                // votes not sent yet are not in the sheet: add them
+        st.counts[q.left] = (st.counts[q.left] || 0) + 1; st.counts[q.right] = (st.counts[q.right] || 0) + 1; st.total++; });
+      st.since = 0;
+      if (st === DUEL) { duelCount(); st.nxt = duelPair(); } else st.nxt = null;
     })
-    .catch(function() {}).then(function() { DUEL.syncing = false; });
+    .catch(function() {}).then(function() { st.syncing = false; });
 }
 function duelVote(side) {
   if (!DUEL.cur || DUEL.busy) return;
+  if (side === 't' && !DUEL_Q[DUEL.q].tie) return;                  // no tie allowed for this question
   DUEL.busy = true; setTimeout(function() { DUEL.busy = false; }, 250);
   var c = DUEL.cur, w = side === 't' ? -1 : (side === 'l' ? c.l : c.r);
   DUEL.counts[DUEL_IMGS.f[c.l]] = (DUEL.counts[DUEL_IMGS.f[c.l]] || 0) + 1;
   DUEL.counts[DUEL_IMGS.f[c.r]] = (DUEL.counts[DUEL_IMGS.f[c.r]] || 0) + 1;
   DUEL.total++; DUEL.since++; duelCount();
-  DUEL.queue.push({ kind: 'duel', session: duelSid(), left: DUEL_IMGS.f[c.l], right: DUEL_IMGS.f[c.r], winner: w < 0 ? 'tie' : DUEL_IMGS.f[w] });
+  DUEL.queue.push({ kind: 'duel', question: DUEL.q, session: duelSid(), left: DUEL_IMGS.f[c.l], right: DUEL_IMGS.f[c.r], winner: w < 0 ? 'tie' : DUEL_IMGS.f[w] });
   duelFlush();
   DUEL.cur = DUEL.nxt || duelPair(); duelShow(DUEL.cur);
   DUEL.nxt = duelPair();
 }
 function duelStart() {
-  if (DUEL.started) return; DUEL.started = true;
-  var go = function() { DUEL.cur = duelPair(); duelShow(DUEL.cur); DUEL.nxt = duelPair(); duelCount(); };
-  fetch(COMMENTS_URL + '?counts=1').then(function(r) { return r.json(); })
-    .then(function(j) { if (j && j.ok) { DUEL.counts = j.counts || {}; DUEL.total = j.total || 0; } })
+  var st = DUEL;
+  if (st.started) return; st.started = true;
+  var go = function() {
+    if (st !== DUEL) { st.started = false; return; }                // the visitor changed question meanwhile: start again when back
+    st.cur = duelPair(); duelShow(st.cur); st.nxt = duelPair(); duelCount();
+  };
+  fetch(COMMENTS_URL + '?counts=1&question=' + st.q).then(function(r) { return r.json(); })
+    .then(function(j) { if (j && j.ok) { st.counts = j.counts || {}; st.total = j.total || 0; } })
     .catch(function() {}).then(go);
 }
 function duelMore(side) {                                   // same frame as a click on a photo of the gallery
@@ -167,14 +187,17 @@ function duelComSend() {
     }).catch(function() { st.textContent = 'Could not send, please try again.'; });
 }
 function setMode(m) {
-  var d = m === 'duel';
+  var d = m !== 'browse';
   document.getElementById('browse-wrap').style.display = d ? 'none' : '';
   document.getElementById('duel').style.display = d ? 'flex' : 'none';
-  document.getElementById('m-browse').className = 'mode' + (d ? '' : ' on');
-  document.getElementById('m-duel').className = 'mode' + (d ? ' on' : '');
-  if (d) duelStart();
+  ['browse'].concat(Object.keys(DUEL_Q)).forEach(function(k) { document.getElementById('m-' + k).className = 'mode' + (k === m ? ' on' : ''); });
+  if (!d) return;
+  DUEL = duelState(m);
+  document.getElementById('duel-q').textContent = DUEL_Q[m].sub;
+  document.getElementById('duel-tie').style.display = DUEL_Q[m].tie ? '' : 'none';
+  if (DUEL.cur) { duelShow(DUEL.cur); duelCount(); } else duelStart();
 }
-window.addEventListener('online', duelFlush);
+window.addEventListener('online', function() { Object.keys(DSTATES).forEach(function(q) { duelFlush(DSTATES[q]); }); });
 document.addEventListener('keydown', function(e) {          // keyboard shortcuts in the duel: A = left photo, P = right photo, Space = equal
   var duel = document.getElementById('duel');
   if (!duel || duel.style.display !== 'flex') return;
@@ -187,7 +210,7 @@ document.addEventListener('keydown', function(e) {          // keyboard shortcut
   if (t === 'BUTTON' && (k === 'a' || k === 'p' || k === ' ')) e.target.blur();   // so Space does not also click the focused button
   if (k === 'a') { e.preventDefault(); duelVote('l'); }
   else if (k === 'p') { e.preventDefault(); duelVote('r'); }
-  else if (k === ' ') { e.preventDefault(); duelVote('t'); }
+  else if (k === ' ') { e.preventDefault(); if (DUEL_Q[DUEL.q].tie) duelVote('t'); }
 });
 )---"
 img$url <- paste0(base_url, img$file, ifelse(nzchar(img$v), paste0("?v=", img$v), ""))   # ?v= = file hash: a changed photo is never served from the browser cache
@@ -342,11 +365,11 @@ ui <- fluidPage(
       .com-form input, .com-form textarea { width: 100%; margin-bottom: 6px; }
       .com-form textarea { min-height: 70px; }
       #com-status { margin-left: 8px; color: #888; font-size: 13px; }
-      .modes { display: flex; gap: 8px; margin: 4px 0 12px; }
+      .modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
       .mode { border: 1px solid #ccd; background: #fff; border-radius: 16px; padding: 4px 14px; cursor: pointer; font-size: 14px; }
       .mode.on { background: #4a8cc9; border-color: #4a8cc9; color: #fff; }
       #duel { flex-direction: column; align-items: center; padding: 10px 0 30px; }
-      .duel-q { font-size: 22px; font-weight: 600; margin: 4px 0 18px; text-align: center; }
+      .duel-q { font-size: 22px; font-weight: 600; margin: 4px 0 18px; text-align: center; max-width: 820px; padding: 0 12px; }
       .duel-pair { display: flex; gap: 18px; justify-content: center; }
       .duel-pair img { width: min(44vw, 66vh); height: min(44vw, 66vh); object-fit: cover; border-radius: 8px; cursor: pointer;
                        border: 2px solid transparent; background: linear-gradient(90deg, #ececec 25%, #f7f7f7 50%, #ececec 75%);
@@ -716,9 +739,12 @@ ui <- fluidPage(
   h2(class = "app-title", "CHARISMAM — image viewer"),
   if (comments_url != "") div(class = "modes",
     tags$button(id = "m-browse", type = "button", class = "mode on", onclick = "setMode('browse')", "Browse photos"),
-    tags$button(id = "m-duel", type = "button", class = "mode", onclick = "setMode('duel')", "Which one is the most beautiful?")),
+    tags$button(id = "m-beauty", type = "button", class = "mode", onclick = "setMode('beauty')", "Which one is the most beautiful?"),
+    tags$button(id = "m-connected", type = "button", class = "mode", onclick = "setMode('connected')", "Which one do you feel the most connected to?"),
+    tags$button(id = "m-familiar", type = "button", class = "mode", onclick = "setMode('familiar')", "Which one is the most familiar to you?"),
+    tags$button(id = "m-conservation", type = "button", class = "mode", onclick = "setMode('conservation')", "Which one would you rather protect?")),
   if (comments_url != "") div(id = "duel", style = "display:none",
-    div(class = "duel-q", "Click on the most beautiful of these two mammals"),
+    div(id = "duel-q", class = "duel-q", "Click on the most beautiful of these two mammals"),
     div(class = "duel-hint", "or press A (left) \u00b7 P (right)"),
     div(class = "duel-pair",
       div(class = "duel-item", tags$img(id = "duel-l", alt = "", onclick = "duelVote('l')"),
@@ -731,7 +757,7 @@ ui <- fluidPage(
           div(class = "duel-links",
               tags$a(href = "#", class = "duel-com", onclick = "duelMore('r'); return false;", "Do you want to know more?"),
               tags$a(href = "#", class = "duel-com", onclick = "duelCom('r'); return false;", "Leave a comment")))),
-    tags$button(type = "button", class = "duel-tie", onclick = "duelVote('t')", "They are equal (Space)"),
+    tags$button(id = "duel-tie", type = "button", class = "duel-tie", onclick = "duelVote('t')", "They are equal (Space)"),
     div(id = "duel-n")),
   if (comments_url != "") div(id = "duel-dlg", style = "display:none",
     div(class = "dlg-box",
