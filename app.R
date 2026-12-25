@@ -63,7 +63,7 @@ var DUEL_Q = {
   beauty:       { sub: 'Click on the most beautiful of these two mammals', tie: true },
   connected:    { sub: 'Click on the mammal you feel emotionally closest to or you feel the strongest bond with', tie: true },
   familiar:     { sub: 'Click on the mammal you know best (the one you would recognise, have seen or heard about the most)', tie: true },
-  conservation: { sub: 'Imagine your country raises taxes by one euro a year to protect species: click on the mammal you would want your euro to go to', tie: false }
+  conservation: { sub: 'Imagine your country raises taxes by one euro a year to protect species: click on the mammal you would want your euro to go to', tie: true }
 };
 var DSID = '', DSTATES = {};
 function duelState(q) {
