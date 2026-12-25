@@ -126,7 +126,7 @@ function duelSync(st) {                                             // counts of
   if (st.syncing || !COMMENTS_URL) return; st.syncing = true;
   fetch(COMMENTS_URL + '?counts=1&question=' + st.q + '&_=' + Date.now()).then(function(r) { return r.json(); })
     .then(function(j) {
-      if (!j || !j.ok) return;
+      if (!j || !j.ok || j.question !== st.q) return;                // old Apps Script (no question echoed): counts ignored
       st.counts = j.counts || {}; st.total = j.total || 0;
       st.queue.forEach(function(q) {                                // votes not sent yet are not in the sheet: add them
         st.counts[q.left] = (st.counts[q.left] || 0) + 1; st.counts[q.right] = (st.counts[q.right] || 0) + 1; st.total++; });
@@ -156,7 +156,7 @@ function duelStart() {
     st.cur = duelPair(); duelShow(st.cur); st.nxt = duelPair(); duelCount();
   };
   fetch(COMMENTS_URL + '?counts=1&question=' + st.q).then(function(r) { return r.json(); })
-    .then(function(j) { if (j && j.ok) { st.counts = j.counts || {}; st.total = j.total || 0; } })
+    .then(function(j) { if (j && j.ok && j.question === st.q) { st.counts = j.counts || {}; st.total = j.total || 0; } })
     .catch(function() {}).then(go);
 }
 function duelMore(side) {                                   // same frame as a click on a photo of the gallery
