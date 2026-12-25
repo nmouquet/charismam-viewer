@@ -58,12 +58,13 @@ img$common <- mapply(function(a, b) {
 if (!"v" %in% names(img)) img$v <- ""
 duel_js <- r"---(var PAIR_SAME_TYPE = true;   // true: whole body vs whole body, head vs head
 var SYNC_EVERY = 3;       // the counts of ALL the players are read again from the Google Sheet every 3 votes
-// the four questions: one set of votes (one tab of the Google Sheet) each. sub = line shown above the photos, tie = "they are equal" allowed
+// the five questions: one set of votes (one tab of the Google Sheet) each. sub = line shown above the photos, tie = "they are equal" allowed
 var DUEL_Q = {
   beauty:       { sub: 'Click on the most beautiful of these two mammals', tie: true },
   connected:    { sub: 'Click on the mammal you feel emotionally closest to or you feel the strongest bond with', tie: true },
   familiar:     { sub: 'Click on the mammal you know best (the one you would recognise, have seen or heard about the most)', tie: true },
-  conservation: { sub: 'Imagine your country raises taxes by one euro a year to protect species: click on the mammal you would want your euro to go to', tie: true }
+  conservation: { sub: 'You give \u20ac10 to a global fund for mammals anywhere on Earth. Click on the one you want to help. (If you answer "Both", each species will get only \u20ac5.)', tie: true, tieLabel: 'Both (Space)' },
+  charisma:     { sub: 'Click on the mammal with the most charisma (the one with the strongest presence, the one that catches your attention and admiration)', tie: true }
 };
 var DSID = '', DSTATES = {};
 function duelState(q) {
@@ -195,6 +196,7 @@ function setMode(m) {
   DUEL = duelState(m);
   document.getElementById('duel-q').textContent = DUEL_Q[m].sub;
   document.getElementById('duel-tie').style.display = DUEL_Q[m].tie ? '' : 'none';
+  document.getElementById('duel-tie').textContent = DUEL_Q[m].tieLabel || 'They are equal (Space)';
   if (DUEL.cur) { duelShow(DUEL.cur); duelCount(); } else duelStart();
 }
 window.addEventListener('online', function() { Object.keys(DSTATES).forEach(function(q) { duelFlush(DSTATES[q]); }); });
@@ -742,7 +744,8 @@ ui <- fluidPage(
     tags$button(id = "m-beauty", type = "button", class = "mode", onclick = "setMode('beauty')", "Which one is the most beautiful?"),
     tags$button(id = "m-connected", type = "button", class = "mode", onclick = "setMode('connected')", "Which one do you feel the most connected to?"),
     tags$button(id = "m-familiar", type = "button", class = "mode", onclick = "setMode('familiar')", "Which one is the most familiar to you?"),
-    tags$button(id = "m-conservation", type = "button", class = "mode", onclick = "setMode('conservation')", "Which one would you rather protect?")),
+    tags$button(id = "m-conservation", type = "button", class = "mode", onclick = "setMode('conservation')", "Which one would you rather protect?"),
+    tags$button(id = "m-charisma", type = "button", class = "mode", onclick = "setMode('charisma')", "Which one is the most charismatic?")),
   if (comments_url != "") div(id = "duel", style = "display:none",
     div(id = "duel-q", class = "duel-q", "Click on the most beautiful of these two mammals"),
     div(class = "duel-hint", "or press A (left) \u00b7 P (right)"),
