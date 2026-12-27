@@ -63,7 +63,7 @@ var DUEL_Q = {
   beauty:       { sub: 'Click on the most beautiful of these two mammals', tie: true },
   connected:    { sub: 'Click on the mammal you feel emotionally closest to or you feel the strongest bond with', tie: true },
   familiar:     { sub: 'Click on the mammal you know best (the one you would recognise, have seen or heard about the most)', tie: true },
-  conservation: { sub: 'You give \u20ac10 to a global fund for mammals anywhere on Earth. Click on the one you want to help. (If you answer "Both", each species will get only \u20ac5.)', tie: true, tieLabel: 'Both (Space)' },
+  conservation: { sub: 'You give \u20ac10 to a global fund for mammals anywhere on Earth. Click on the one you want to help. (If you answer "Both", each species will get only \u20ac4.)', tie: true, tieLabel: 'Both (Space)' },
   charisma:     { sub: 'Click on the mammal with the most charisma (the one with the strongest presence, the one that catches your attention and admiration)', tie: true },
   fear:         { sub: 'Click on the mammal that frightens you the most (the one that makes you feel afraid or uneasy, or that you would not want to meet)', tie: true }
 };
